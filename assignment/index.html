@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Seamless Payment — UPI </title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="wrapper">
+    <h1>Seamless Payment — UPI </h1>
+    <p class="subtitle">
+      Create transaction → fetch UPI QR & link → validate status (Pending by default)
+    </p>
+
+    <div class="grid">
+      <!-- Deposit / Create -->
+      <section class="card">
+        <h2>Deposit</h2>
+        <p>Enter amount and click <strong>Create Transaction</strong>.</p>
+
+        <label for="amountInput" class="label">Amount (₹)</label>
+        <input id="amountInput" type="number" placeholder="Enter amount" />
+
+        <div class="btn-row">
+          <button id="payBtn">Create Transaction</button>
+          <button id="resetBtn" class="secondary">Reset</button>
+        </div>
+
+        <div id="messages" class="messages"></div>
+      </section>
+
+      <!-- Transaction Details -->
+      <section class="card">
+        <h2>Transaction</h2>
+        <p><b>Token:</b> <span id="tokenDisplay">—</span></p>
+        <p><b>Status:</b> <span id="statusBadge" class="badge pending">Pending</span></p>
+
+        <div id="qrBox" class="qr-box">QR will appear here</div>
+
+        <div class="upi-box">
+          <span id="upiLink">—</span>
+          <button id="copyLinkBtn" class="small">Copy</button>
+        </div>
+
+        <p class="amt">Amount: ₹<span id="payAmountDisplay">0</span></p>
+
+        <div class="btn-row">
+          <button id="checkStatusBtn" class="secondary" disabled>Check Status</button>
+          <button id="openUpiBtn" disabled>Open UPI App</button>
+        </div>
+
+        <pre id="raw" class="raw"></pre>
+      </section>
+    </div>
+
+    <p class="note">Note: Sandbox returns <b>Pending</b> for new transactions.</p>
+  </div>
+
+  <script>
+    const api = async (action, payload = {}) => {
+      try {
+        const res = await fetch("./api.php?action=" + action, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const text = await res.text();
+        const data = JSON.parse(text);
+        if (!res.ok) throw new Error(data.error || text);
+        return data;
+      } catch (e) {
+        document.getElementById("messages").innerHTML =
+          "<b style='color:red'>" + e.message + "</b>";
+        throw e;
+      }
+    };
+
+    const payBtn = document.getElementById("payBtn");
+    const resetBtn = document.getElementById("resetBtn");
+    const checkBtn = document.getElementById("checkStatusBtn");
+    const openBtn = document.getElementById("openUpiBtn");
+    const copyBtn = document.getElementById("copyLinkBtn");
+    const tokenDisplay = document.getElementById("tokenDisplay");
+    const badge = document.getElementById("statusBadge");
+    const qrBox = document.getElementById("qrBox");
+    const upiLink = document.getElementById("upiLink");
+    const payAmt = document.getElementById("payAmountDisplay");
+    const raw = document.getElementById("raw");
+    const amountInput = document.getElementById("amountInput");
+    const messages = document.getElementById("messages");
+
+    let token = null, amount = 0;
+
+    const setStatus = (s) => {
+      badge.className = "badge " + s.toLowerCase();
+      badge.textContent = s;
+    };
+
+    const clearUI = () => {
+      token = null;
+      tokenDisplay.textContent = "—";
+      qrBox.innerHTML = "QR will appear here";
+      upiLink.textContent = "—";
+      payAmt.textContent = "0";
+      setStatus("Pending");
+      checkBtn.disabled = true;
+      openBtn.disabled = true;
+      messages.innerHTML = "";
+      raw.textContent = "";
+    };
+
+    payBtn.onclick = async () => {
+      amount = parseFloat(amountInput.value);
+      if (!amount || amount <= 0) return alert("Enter a valid amount");
+      messages.innerHTML = "Creating transaction...";
+      payBtn.disabled = true;
+
+      try {
+        const res = await api("create_transaction", { amount });
+        token = res.data.token;
+        tokenDisplay.textContent = token;
+        messages.innerHTML += "<br>Transaction created. Fetching QR...";
+
+        const dep = await api("get_deposit", { token, amount });
+        const d = dep.data;
+        qrBox.innerHTML = `<img src="${d.qr}" alt="QR" class="qr-img" />`;
+        upiLink.textContent = d.link;
+        payAmt.textContent = d.amount;
+        checkBtn.disabled = false;
+        openBtn.disabled = false;
+        raw.textContent = JSON.stringify(dep, null, 2);
+        messages.innerHTML += "<br>QR fetched successfully.";
+      } catch (e) {
+        messages.innerHTML += "<br><b style='color:red'>" + e.message + "</b>";
+      } finally {
+        payBtn.disabled = false;
+      }
+    };
+
+    checkBtn.onclick = async () => {
+      if (!token) return;
+      messages.innerHTML += "<br>Checking status...";
+      try {
+        const res = await api("validate_transaction", { token });
+        setStatus(res.transaction_status || "Pending");
+        raw.textContent = JSON.stringify(res, null, 2);
+        messages.innerHTML += "<br>Status updated.";
+      } catch (e) {
+        messages.innerHTML += "<br><b style='color:red'>" + e.message + "</b>";
+      }
+    };
+
+    copyBtn.onclick = () => {
+      navigator.clipboard.writeText(upiLink.textContent);
+      copyBtn.textContent = "Copied!";
+      setTimeout(() => (copyBtn.textContent = "Copy"), 1000);
+    };
+
+    openBtn.onclick = () => {
+      if (upiLink.textContent.startsWith("upi://"))
+        window.location.href = upiLink.textContent;
+    };
+
+    resetBtn.onclick = clearUI;
+  </script>
+</body>
+</html>
+
